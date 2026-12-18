@@ -4,6 +4,7 @@ import connectPg from 'connect-pg-simple'
 import { db } from './db.js'
 import { auth, requireUser } from './auth.js'
 import { readings } from './readings.js'
+import { reports } from './reports.js'
 
 if (!process.env.SESSION_SECRET) throw new Error('Set SESSION_SECRET in .env')
 
@@ -28,6 +29,7 @@ app.use(session({
 app.use('/api/auth', auth)
 app.use('/api', requireUser)
 app.use('/api/readings', readings)
+app.use('/api/reports', reports)
 
 app.use((req, res) => res.status(404).json({ error: 'Page not found.' }))
 app.use((error, req, res, next) => {

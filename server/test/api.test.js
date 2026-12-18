@@ -119,3 +119,34 @@ test('the owner is taken from the session, even when another user knows the id',
   assert.equal((await other('/readings', 'POST', sample)).status, 201)
   assert.deepEqual((await owner('/readings')).data, [saved.data])
 })
+
+test('daily and month-to-date reports include the selected date and exclude later dates', async () => {
+  const api = await makeUser('reports')
+  const other = await makeUser('outsider')
+  await other('/readings', 'POST', { ...sample, date: '2024-03-15', value: 550 })
+  const add = (date, slot, value) => api('/readings', 'POST', { date, slot, value })
+  await add('2024-02-29', 'lunch', 202)
+  await add('2024-03-01', 'fasting', 86)
+  await add('2024-03-15', 'dinner', 120)
+  await add('2024-03-15', 'breakfast', 131)
+  await add('2024-03-16', 'fasting', 52)
+  const daily = (await api('/reports?date=2024-03-15')).data
+  assert.equal(daily.average, 125.5)
+  assert.deepEqual(daily.readings.map(r => r.slot), ['breakfast', 'dinner'])
+  const mtd = (await api('/reports?period=mtd&date=2024-03-15')).data
+  assert.deepEqual([mtd.start, mtd.end, mtd.count], ['2024-03-01', '2024-03-15', 3])
+  assert.deepEqual([mtd.lowest, mtd.highest, mtd.average], [86, 131, 112.3])
+  const february = (await api('/reports?period=monthly&date=2024-03-15')).data
+  assert.deepEqual([february.start, february.end, february.count], ['2024-02-01', '2024-02-29', 1])
+})
+
+test('previous month crosses years and an empty report has no invented zero values', async () => {
+  const api = await makeUser('empty')
+  const result = await api('/reports?date=2025-01-01&period=monthly')
+  assert.deepEqual(result.data, {
+    start: '2024-12-01', end: '2024-12-31', count: 0,
+    highest: null, lowest: null, average: null, readings: []
+  })
+  assert.equal((await api('/reports?date=2099-12-31')).status, 400)
+  assert.equal((await api('/reports?date=2024-10-01&period=weekly')).status, 400)
+})
