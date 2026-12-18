@@ -61,3 +61,61 @@ test('login creates a session and logout invalidates the same cookie', async () 
   assert.equal((await request('/auth/logout', 'POST', {}, cookie)).status, 204)
   assert.equal((await request('/readings', 'GET', undefined, cookie)).status, 401)
 })
+
+async function makeUser(name) {
+  const user = { ...account, name, email: name + '@example.com' }
+  const { cookie } = await request('/auth/register', 'POST', user)
+  return (path, method, body) => request(path, method, body, cookie)
+}
+
+const sample = { date: '2024-02-29', slot: 'fasting', value: 108 }
+
+test('rejects blank, fractional and out-of-range values, bad slots and invalid dates', async () => {
+  const api = await makeUser('validation')
+  for (const value of [undefined, null, ' ', 39, 600.5, 601, 92.2, '10e1', [100], true]) {
+    const response = await api('/readings', 'POST', { ...sample, value })
+    assert.equal(response.status, 400, String(value))
+  }
+  for (const date of ['2025-02-29', '2099-01-01', '2024-02-30', 'bad']) {
+    assert.equal((await api('/readings', 'POST', { ...sample, date })).status, 400)
+  }
+  assert.equal((await api('/readings', 'POST', { ...sample, slot: 'snack' })).status, 400)
+  assert.deepEqual((await api('/readings')).data, [])
+})
+
+test('concurrent saves only fill a slot once', async () => {
+  const api = await makeUser('concurrent')
+  const results = await Promise.all([api('/readings', 'POST', sample), api('/readings', 'POST', sample)])
+  assert.deepEqual(results.map(r => r.status).sort(), [201, 409])
+  assert.match(results.find(r => r.status === 409).data.error, /Morning/)
+})
+
+test('a full day rejects a fifth reading, but allows edits and deletion', async () => {
+  const api = await makeUser('full')
+  const first = await api('/readings', 'POST', { ...sample, value: 40 })
+  assert.equal(first.status, 201)
+  for (const slot of ['lunch', 'breakfast', 'dinner']) {
+    assert.equal((await api('/readings', 'POST', { ...sample, slot })).status, 201)
+  }
+  const extra = await api('/readings', 'POST', sample)
+  assert.equal(extra.status, 409)
+  assert.match(extra.data.error, /only 4/)
+  const path = '/readings/' + first.data.id
+  assert.equal((await api(path, 'PUT', { ...sample, slot: 'lunch' })).status, 409)
+  assert.equal((await api(path, 'PUT', { ...sample, value: 600 })).data.value, 600)
+  assert.equal((await api(path, 'DELETE')).status, 204)
+  assert.equal((await api('/readings')).data.length, 3)
+  assert.equal((await api('/readings', 'POST', sample)).status, 201)
+})
+
+test('the owner is taken from the session, even when another user knows the id', async () => {
+  const owner = await makeUser('owner')
+  const other = await makeUser('other')
+  const saved = await owner('/readings', 'POST', sample)
+  const path = '/readings/' + saved.data.id
+  assert.deepEqual((await other('/readings')).data, [])
+  assert.equal((await other(path, 'PUT', { ...sample, value: 199 })).status, 404)
+  assert.equal((await other(path, 'DELETE')).status, 404)
+  assert.equal((await other('/readings', 'POST', sample)).status, 201)
+  assert.deepEqual((await owner('/readings')).data, [saved.data])
+})
