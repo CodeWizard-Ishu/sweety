@@ -4,8 +4,9 @@ import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import '@fontsource-variable/dm-sans'
 import './style.css'
 import { api } from './api'
+import Dashboard from './Dashboard'
 
-export function Brand() {
+function Brand() {
   return <div className="brand"><img src="/drop.svg" alt="" width="34" />Sweety</div>
 }
 
@@ -75,12 +76,7 @@ function App() {
     onClick={() => location.reload()}>Try again</button></p></main>
   if (user === undefined) return <main className="welcome"><Brand /></main>
   if (!user) return <Login onLogin={setUser} />
-  return <main className="welcome"><section className="card login"><Brand />
-    <h1>Hello, {user.name}</h1>
-    <button className="link" onClick={async () => {
-      await api('/auth/logout', 'POST')
-      setUser(null)
-    }}>Log out</button></section></main>
+  return <Dashboard user={user} onLogout={() => setUser(null)}><Brand /></Dashboard>
 }
 
 createRoot(document.getElementById('root')).render(<App />)
