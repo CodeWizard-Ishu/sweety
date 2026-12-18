@@ -89,6 +89,7 @@ function ReadingList({ readings, edit }) {
 
 export default function Dashboard({ user, onLogout, children }) {
   const [history, setHistory] = useState(false)
+  const [page, setPage] = useState(1)
   const [date, setDate] = useState(today)
   const [period, setPeriod] = useState('daily')
   const [data, setData] = useState(null)
@@ -96,7 +97,7 @@ export default function Dashboard({ user, onLogout, children }) {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const daily = period === 'daily'
-  const path = history ? '/readings' : `/reports?date=${date}&period=${period}`
+  const path = history ? `/readings?page=${page}&limit=12` : `/reports?date=${date}&period=${period}`
 
   useEffect(() => {
     let active = true
@@ -119,6 +120,8 @@ export default function Dashboard({ user, onLogout, children }) {
 
   function saved(reading) {
     setEditing(null)
+    if (history && reading && !editing.id) setPage(1)
+    if (history && !reading && data.readings.length === 1 && page > 1) setPage(page - 1)
     if (reading && !history) {
       setDate(reading.date)
       setPeriod('daily')
@@ -167,8 +170,19 @@ export default function Dashboard({ user, onLogout, children }) {
       {error && <div className="error" role="alert">{error}{' '}
         <button className="link" onClick={() => setRevision(revision + 1)}>Retry</button></div>}
       {!data && !error && <p role="status">Loading readings…</p>}
-      {history && Array.isArray(data) && <ReadingList readings={data} edit={setEditing} />}
-      {!history && data?.readings && <>
+      {history && data?.page && <>
+        <ReadingList readings={data.readings} edit={setEditing} />
+        <div className="row pagination">
+          <button className="secondary" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            <ChevronLeft />Previous
+          </button>
+          <span>Page {page}</span>
+          <button className="secondary" disabled={!data.hasMore} onClick={() => setPage(page + 1)}>
+            Next<ChevronRight />
+          </button>
+        </div>
+      </>}
+      {!history && data?.start && <>
         <Summary report={data} daily={daily} />
         {daily ? <DailyLog readings={data.readings} date={date} edit={setEditing} />
           : <ReadingList readings={data.readings} edit={setEditing} />}

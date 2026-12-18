@@ -7,12 +7,21 @@ const fields = 'id, reading_date AS date, slot, value'
 const missing = { error: 'Reading not found.' }
 
 readings.get('/', async (req, res) => {
+  const { page = '1', limit = '20' } = req.query
+  if (![page, limit].every(n => typeof n === 'string' && /^[1-9]\d{0,8}$/.test(n)) || Number(limit) > 100) {
+    return res.status(400).json({ error: 'Use a positive page number and a limit of 1 to 100.' })
+  }
+  const size = Number(limit)
+  const offset = (Number(page) - 1) * size
+
+  // Fetch one extra row to tell whether the next page exists.
   const { rows } = await db.query(
     `SELECT ${fields} FROM readings WHERE user_id = $1
-     ORDER BY reading_date DESC, array_position($2::text[], slot)`,
-    [req.session.user.id, Object.keys(slots)]
+     ORDER BY reading_date DESC, array_position($2::text[], slot)
+     LIMIT $3 OFFSET $4`,
+    [req.session.user.id, Object.keys(slots), size + 1, offset]
   )
-  res.json(rows)
+  res.json({ page: Number(page), limit: size, hasMore: rows.length > size, readings: rows.slice(0, size) })
 })
 
 readings.param('id', (req, res, next, id) => {

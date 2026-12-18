@@ -220,3 +220,4 @@ time { font-size: 15px; color: var(--muted); }
   .metric { padding: 12px; }
   .metric small { margin-left: 5px; }
 }
+.pagination { margin-top: 18px; font-size: 14px; color: var(--muted); }

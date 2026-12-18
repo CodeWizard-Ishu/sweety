@@ -53,9 +53,11 @@ test('registration hashes the password and treats email addresses as case insens
 })
 
 test('login creates a session and logout invalidates the same cookie', async () => {
-  const bad = await request('/auth/login', 'POST', { ...account, password: 'wrong' })
+  const login = { ...account, email: 'login@example.com' }
+  await request('/auth/register', 'POST', login)
+  const bad = await request('/auth/login', 'POST', { ...login, password: 'wrong' })
   assert.equal(bad.status, 401)
-  const { cookie, status } = await request('/auth/login', 'POST', account)
+  const { cookie, status } = await request('/auth/login', 'POST', login)
   assert.equal(status, 200)
   assert.equal((await request('/auth/me', 'GET', undefined, cookie)).data.name, 'Sam')
   assert.equal((await request('/auth/logout', 'POST', {}, cookie)).status, 204)
@@ -80,7 +82,7 @@ test('rejects blank, fractional and out-of-range values, bad slots and invalid d
     assert.equal((await api('/readings', 'POST', { ...sample, date })).status, 400)
   }
   assert.equal((await api('/readings', 'POST', { ...sample, slot: 'snack' })).status, 400)
-  assert.deepEqual((await api('/readings')).data, [])
+  assert.deepEqual((await api('/readings')).data.readings, [])
 })
 
 test('concurrent saves only fill a slot once', async () => {
@@ -104,7 +106,7 @@ test('a full day rejects a fifth reading, but allows edits and deletion', async 
   assert.equal((await api(path, 'PUT', { ...sample, slot: 'lunch' })).status, 409)
   assert.equal((await api(path, 'PUT', { ...sample, value: 600 })).data.value, 600)
   assert.equal((await api(path, 'DELETE')).status, 204)
-  assert.equal((await api('/readings')).data.length, 3)
+  assert.equal((await api('/readings')).data.readings.length, 3)
   assert.equal((await api('/readings', 'POST', sample)).status, 201)
 })
 
@@ -113,11 +115,11 @@ test('the owner is taken from the session, even when another user knows the id',
   const other = await makeUser('other')
   const saved = await owner('/readings', 'POST', sample)
   const path = '/readings/' + saved.data.id
-  assert.deepEqual((await other('/readings')).data, [])
+  assert.deepEqual((await other('/readings')).data.readings, [])
   assert.equal((await other(path, 'PUT', { ...sample, value: 199 })).status, 404)
   assert.equal((await other(path, 'DELETE')).status, 404)
   assert.equal((await other('/readings', 'POST', sample)).status, 201)
-  assert.deepEqual((await owner('/readings')).data, [saved.data])
+  assert.deepEqual((await owner('/readings')).data.readings, [saved.data])
 })
 
 test('daily and month-to-date reports include the selected date and exclude later dates', async () => {
@@ -149,4 +151,20 @@ test('previous month crosses years and an empty report has no invented zero valu
   })
   assert.equal((await api('/reports?date=2099-12-31')).status, 400)
   assert.equal((await api('/reports?date=2024-10-01&period=weekly')).status, 400)
+})
+
+test('history pages start with the most recent date and keep meal order within each day', async () => {
+  const api = await makeUser('history')
+  await api('/readings', 'POST', { ...sample, slot: 'dinner' })
+  await api('/readings', 'POST', sample)
+  await api('/readings', 'POST', { ...sample, date: '2024-03-01', slot: 'lunch' })
+  const first = await api('/readings?page=1&limit=2')
+  assert.deepEqual(first.data.readings.map(row => row.slot), ['lunch', 'fasting'])
+  assert.equal(first.data.hasMore, true)
+  const second = await api('/readings?page=2&limit=2')
+  assert.deepEqual(second.data.readings.map(row => row.slot), ['dinner'])
+  assert.equal(second.data.hasMore, false)
+  for (const query of ['page=0', 'page=-1', 'limit=101', 'limit=2.3', 'page=1&page=2']) {
+    assert.equal((await api('/readings?' + query)).status, 400)
+  }
 })
