@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   Activity, ArrowDownRight, ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight,
   ClipboardList, History, LayoutDashboard, LogOut, Pencil, Plus, Trash2
@@ -7,6 +7,7 @@ import { slots, today, dateError } from '../../shared'
 import { api } from './api'
 import ReadingDialog, { formatDate, SlotIcon } from './ReadingForm'
 
+const Trend = lazy(() => import('./Trend'))
 const periods = { daily: 'Daily', mtd: 'Month to date', monthly: 'Previous month' }
 
 function DatePicker({ date, onChange }) {
@@ -97,19 +98,38 @@ export default function Dashboard({ user, onLogout, children }) {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const daily = period === 'daily'
-  const path = history ? `/readings?page=${page}&limit=12` : `/reports?date=${date}&period=${period}`
+  const [month, setMonth] = useState(null)
 
   useEffect(() => {
     let active = true
     setError('')
     setData(null)
-    api(path).then(result => {
-      if (active) setData(result)
-    }).catch(err => {
+    async function load() {
+      if (history) {
+        const result = await api(`/readings?page=${page}&limit=12`)
+        if (active) setData(result)
+        return
+      }
+      const path = `/reports?date=${date}&period=`
+      const [report, trend] = await Promise.all([
+        api(path + period),
+        daily ? api(path + 'mtd') : null
+      ])
+      if (active) {
+        setData(report)
+        setMonth(trend || report)
+      }
+    }
+    load().catch(err => {
       if (active) setError(err.message)
     })
     return () => { active = false }
-  }, [path, revision])
+  }, [history, page, date, period, revision, daily])
+
+  function openDay(day) {
+    setDate(day)
+    setPeriod('daily')
+  }
 
   function add() {
     const free = !history && daily && data
@@ -122,10 +142,7 @@ export default function Dashboard({ user, onLogout, children }) {
     setEditing(null)
     if (history && reading && !editing.id) setPage(1)
     if (history && !reading && data.readings.length === 1 && page > 1) setPage(page - 1)
-    if (reading && !history) {
-      setDate(reading.date)
-      setPeriod('daily')
-    }
+    if (reading && !history) openDay(reading.date)
     setRevision(revision + 1)
   }
 
@@ -184,8 +201,12 @@ export default function Dashboard({ user, onLogout, children }) {
       </>}
       {!history && data?.start && <>
         <Summary report={data} daily={daily} />
-        {daily ? <DailyLog readings={data.readings} date={date} edit={setEditing} />
-          : <ReadingList readings={data.readings} edit={setEditing} />}
+        <div className="details">
+          {daily && <DailyLog readings={data.readings} date={date} edit={setEditing} />}
+          <Suspense fallback={<p>Loading chart…</p>}>
+            <Trend report={month} openDay={daily ? null : openDay} />
+          </Suspense>
+        </div>
       </>}
     </main>
     {editing && <ReadingDialog reading={editing} onClose={() => setEditing(null)} onSaved={saved} />}
